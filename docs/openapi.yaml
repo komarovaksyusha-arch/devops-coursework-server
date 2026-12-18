@@ -1,0 +1,413 @@
+openapi: 3.0.3
+info:
+  title: PaletteVault API
+  version: 1.0.0
+  description: |
+    REST API для курсовой работы по дисциплине DevOps.
+    **Вариант 32:** Коллекция цветовых палитр.
+
+    Поддерживает CRUD-операции с палитрами, фильтрацию по категориям/тегам/избранному,
+    полнотекстовый поиск (включая HEX-коды), лайки, избранное, экспорт в CSS/JSON,
+    статистику коллекции и проверку контрастности по стандарту WCAG 2.1.
+  contact:
+    name: Комарова К. И. (А-17-24)
+    url: https://github.com/komarovaksyusha-arch/devops-coursework-server
+servers:
+  - url: http://localhost:8000
+    description: Локальный сервер / Docker-контейнер
+tags:
+  - name: System
+    description: Служебные эндпоинты
+  - name: Palettes
+    description: Управление коллекцией цветовых палитр
+  - name: Utilities
+    description: Экспорт, статистика и проверка контрастности WCAG
+paths:
+  /:
+    get:
+      tags: [System]
+      summary: Информация о сервисе
+      responses:
+        "200":
+          description: Метаданные API
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  service: { type: string, example: PaletteVault API }
+                  variant: { type: string, example: "32. Коллекция цветовых палитр" }
+                  version: { type: string, example: 1.0.0 }
+                  docs: { type: string, example: /docs }
+                  openapi: { type: string, example: /openapi.yaml }
+                  health: { type: string, example: /health }
+  /health:
+    get:
+      tags: [System]
+      summary: Проверка работоспособности сервиса и базы данных
+      responses:
+        "200":
+          description: Сервис доступен
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  service: { type: string, example: palettevault-api }
+                  version: { type: string, example: 1.0.0 }
+  /api/palettes:
+    get:
+      tags: [Palettes]
+      summary: Получить список цветовых палитр
+      parameters:
+        - name: category
+          in: query
+          description: Фильтр по категории
+          schema: { type: string, example: dark }
+        - name: favorite
+          in: query
+          description: Фильтр по избранному (true/false)
+          schema: { type: string, enum: ["true", "false"] }
+        - name: tag
+          in: query
+          description: Фильтр по тегу
+          schema: { type: string, example: aurora }
+        - name: q
+          in: query
+          description: Поиск по названию, описанию, категории, тегам и HEX-кодам
+          schema: { type: string, example: "#5BC0BE" }
+        - name: sort
+          in: query
+          description: Сортировка результата
+          schema:
+            type: string
+            enum: [newest, oldest, name, likes]
+            default: newest
+      responses:
+        "200":
+          description: Список палитр
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PaletteListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+    post:
+      tags: [Palettes]
+      summary: Создать новую цветовую палитру
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaletteCreate"
+      responses:
+        "201":
+          description: Палитра создана
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Palette"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/palettes/{paletteId}:
+    parameters:
+      - name: paletteId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    get:
+      tags: [Palettes]
+      summary: Получить палитру по ID
+      responses:
+        "200":
+          description: Найденная палитра
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Palette"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Palettes]
+      summary: Полностью обновить палитру
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaletteCreate"
+      responses:
+        "200":
+          description: Обновлённая палитра
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Palette"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Palettes]
+      summary: Частично обновить палитру
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PalettePatch"
+      responses:
+        "200":
+          description: Обновлённая палитра
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Palette"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [Palettes]
+      summary: Удалить палитру
+      responses:
+        "200":
+          description: Палитра удалена
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { type: boolean, example: true }
+                  id: { type: integer, example: 1 }
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/palettes/{paletteId}/like:
+    parameters:
+      - name: paletteId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    post:
+      tags: [Palettes]
+      summary: Увеличить счётчик лайков палитры
+      responses:
+        "200":
+          description: Палитра с обновлённым числом лайков
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Palette"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/palettes/{paletteId}/favorite:
+    parameters:
+      - name: paletteId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+    post:
+      tags: [Palettes]
+      summary: Переключить статус «Избранное»
+      responses:
+        "200":
+          description: Палитра с обновлённым флагом is_favorite
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Palette"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/palettes/{paletteId}/export:
+    parameters:
+      - name: paletteId
+        in: path
+        required: true
+        schema: { type: integer, minimum: 1 }
+      - name: format
+        in: query
+        schema:
+          type: string
+          enum: [css, json]
+          default: css
+    get:
+      tags: [Utilities]
+      summary: Экспортировать палитру в CSS-переменные или JSON
+      responses:
+        "200":
+          description: Экспортированная палитра
+          content:
+            text/css:
+              schema: { type: string }
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Palette"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/contrast:
+    get:
+      tags: [Utilities]
+      summary: Рассчитать коэффициент контрастности WCAG 2.1 между двумя цветами
+      parameters:
+        - name: fg
+          in: query
+          required: true
+          description: Цвет текста (HEX)
+          schema: { type: string, example: "#FFFFFF" }
+        - name: bg
+          in: query
+          required: true
+          description: Цвет фона (HEX)
+          schema: { type: string, example: "#0F172A" }
+      responses:
+        "200":
+          description: Результат проверки контрастности
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContrastResult"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/categories:
+    get:
+      tags: [Utilities]
+      summary: Получить список используемых категорий
+      responses:
+        "200":
+          description: Уникальные категории
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  categories:
+                    type: array
+                    items: { type: string }
+  /api/stats:
+    get:
+      tags: [Utilities]
+      summary: Статистика коллекции палитр
+      responses:
+        "200":
+          description: Агрегированная статистика
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StatsResponse"
+components:
+  responses:
+    BadRequest:
+      description: Ошибка валидации запроса
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NotFound:
+      description: Ресурс не найден
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+  schemas:
+    Palette:
+      type: object
+      required: [id, name, description, colors, category, tags, is_favorite, likes, created_at, updated_at]
+      properties:
+        id: { type: integer, example: 1 }
+        name: { type: string, example: Северное сияние }
+        description: { type: string, example: Контрастная тёмная палитра с бирюзовым акцентом. }
+        colors:
+          type: array
+          minItems: 2
+          maxItems: 8
+          items: { type: string, pattern: "^#[0-9A-F]{6}$" }
+          example: ["#0B132B", "#1C2541", "#3A506B", "#5BC0BE", "#E0FBFC"]
+        category: { type: string, example: dark }
+        tags:
+          type: array
+          items: { type: string }
+          example: [ui, night, aurora]
+        is_favorite: { type: boolean, example: true }
+        likes: { type: integer, example: 14 }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+    PaletteCreate:
+      type: object
+      required: [name, colors]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100, example: Океанский бриз }
+        description: { type: string, maxLength: 500, example: Прохладная палитра для дашбордов. }
+        colors:
+          type: array
+          minItems: 2
+          maxItems: 8
+          items: { type: string, example: "#023E8A" }
+          example: ["#03045E", "#0077B6", "#00B4D8", "#90E0EF", "#CAF0F8"]
+        category: { type: string, maxLength: 40, default: general, example: ui }
+        tags:
+          type: array
+          maxItems: 10
+          items: { type: string }
+          example: [blue, water]
+        is_favorite: { type: boolean, default: false }
+    PalettePatch:
+      type: object
+      properties:
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { type: string, maxLength: 500 }
+        colors:
+          type: array
+          minItems: 2
+          maxItems: 8
+          items: { type: string }
+        category: { type: string, maxLength: 40 }
+        tags:
+          type: array
+          maxItems: 10
+          items: { type: string }
+        is_favorite: { type: boolean }
+    PaletteListResponse:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Palette"
+        total: { type: integer, example: 5 }
+    ContrastResult:
+      type: object
+      properties:
+        foreground: { type: string, example: "#FFFFFF" }
+        background: { type: string, example: "#0F172A" }
+        ratio: { type: number, example: 17.85 }
+        wcag_aa_normal: { type: boolean, example: true }
+        wcag_aa_large: { type: boolean, example: true }
+        wcag_aaa_normal: { type: boolean, example: true }
+        wcag_aaa_large: { type: boolean, example: true }
+    StatsResponse:
+      type: object
+      properties:
+        total: { type: integer, example: 5 }
+        favorites: { type: integer, example: 2 }
+        total_likes: { type: integer, example: 59 }
+        total_colors: { type: integer, example: 25 }
+        average_colors: { type: number, example: 5.0 }
+        by_category:
+          type: object
+          additionalProperties: { type: integer }
+        top_tags:
+          type: array
+          items:
+            type: object
+            properties:
+              tag: { type: string }
+              count: { type: integer }
+    ErrorResponse:
+      type: object
+      properties:
+        error: { type: string }
+        field: { type: string }
