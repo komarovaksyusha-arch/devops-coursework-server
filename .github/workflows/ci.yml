@@ -33,4 +33,4 @@ jobs:
           python -c "import yaml; spec = yaml.safe_load(open('docs/openapi.yaml', encoding='utf-8')); assert spec['openapi'].startswith('3.'); assert '/api/palettes' in spec['paths']; print('OpenAPI valid:', spec['info']['title'], spec['info']['version'])"
 
       - name: Run automated tests
-        run: pytest -v
+        run: python -m pytest -v
